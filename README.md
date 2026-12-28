@@ -50,6 +50,30 @@ jobs:
           linear-label-release-group: ${{ vars.LINEAR_RELEASE_GROUP }}
 ```
 
+## Update an existing issue
+
+If an issue in the team already has `linear-attachment-url` attached, the action updates it instead of creating a second one, so a failed run can be repeated.
+
+To move an issue to a new URL, pass the one attached to it now as `linear-previous-attachment-url`. The run fails if no issue has either URL attached.
+
+An existing issue gets the new title and link, and `linear-label-release-tag` replaces the label it had from the `linear-label-release-group` group. `linear-issue-body` is appended to the description, and the Linear issues it names are linked, unless the description already contains it.
+
+For example, a release that is still being tested picks up more changes under a new tag:
+
+```yaml
+- uses: samosad/action-linear-release-issue@v2
+  with:
+    linear-api-key: ${{ secrets.LINEAR_API_KEY }}
+    linear-team-id: ${{ vars.LINEAR_TEAM_ID }}
+    linear-workspace: ${{ vars.LINEAR_WORKSPACE }}
+    linear-issue-title: 'Release v1.2.1'
+    linear-issue-body: ${{ steps.notes.outputs.body }}
+    linear-attachment-url: https://github.com/owner/repo/releases/tag/v1.2.1
+    linear-previous-attachment-url: https://github.com/owner/repo/releases/tag/v1.2.0
+    linear-label-release-tag: v1.2.1
+    linear-label-release-group: ${{ vars.LINEAR_RELEASE_GROUP }}
+```
+
 ## Outputs
 
 You can use outputs created by this action in other actions. For example, to send a Slack notification about the created Linear issue, you can use the following command:

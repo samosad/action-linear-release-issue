@@ -3,7 +3,7 @@ import { findIssueByIdentifier } from './findIssueByIdentifier';
 import { LINEAR_ISSUE_REGEX, LINEAR_ISSUE_BODY, LINEAR_ISSUE_TITLE, LINEAR_WORKSPACE } from './config';
 
 export async function linkIssues(linearClient: LinearClient, releaseIssue: Issue) {
-  for (const issueId of LINEAR_ISSUE_BODY.match(LINEAR_ISSUE_REGEX) ?? []) {
+  for (const issueId of new Set(LINEAR_ISSUE_BODY.match(LINEAR_ISSUE_REGEX))) {
     const issue = await findIssueByIdentifier(linearClient, issueId);
 
     if (issue) {

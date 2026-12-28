@@ -11,7 +11,8 @@
     "package": "npx ncc build src/index.ts -o dist --source-map --license licenses.txt",
     "package:watch": "npm run package -- --watch",
     "release": "release-it",
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node --import tsx --test test/*.test.ts",
+    "type-check": "tsc --noEmit",
     "all": "npm run format:write && npm run package"
   },
   "keywords": [
@@ -30,20 +31,15 @@
   "license": "MIT",
   "dependencies": {
     "@actions/core": "^3.0.1",
-    "@linear/sdk": "^97.0.0"
+    "@linear/sdk": "^104.3.0"
   },
   "devDependencies": {
-    "@types/node": "^24.19.1",
-    "@vercel/ncc": "^0.45.0",
-    "prettier": "^3.9.9",
-    "release-it": "^21.1.0",
+    "@types/node": "^24.19.5",
+    "@vercel/ncc": "^0.45.1",
+    "prettier": "^3.10.3",
+    "release-it": "^21.3.0",
+    "tsx": "^4.23.16",
     "typescript": "^6.0.3"
   },
-  "type": "module",
-  "overrides": {
-    "release-it": {
-      "undici": "^7.30.0"
-    },
-    "basic-ftp": "^6.2.2"
-  }
+  "type": "module"
 }

@@ -7,23 +7,6 @@ interface IssueLabelGroup {
 }
 
 /**
- * Find a label by name for a specific team
- */
-export async function findLabelByName(
-  linearClient: LinearClient,
-  teamId: string,
-  labelName: string,
-): Promise<IssueLabel | null> {
-  const labels = await linearClient.issueLabels({
-    filter: { team: { id: { eq: teamId } } },
-  });
-
-  const label = labels.nodes.find((label: any) => label.name === labelName);
-
-  return label || null;
-}
-
-/**
  * Find a label group by name for a specific team
  */
 export async function findLabelGroupByName(
@@ -32,10 +15,10 @@ export async function findLabelGroupByName(
   groupName: string,
 ): Promise<IssueLabelGroup | null> {
   const labels = await linearClient.issueLabels({
-    filter: { team: { id: { eq: teamId } } },
+    filter: { team: { id: { eq: teamId } }, name: { eq: groupName }, isGroup: { eq: true } },
   });
 
-  const labelGroup = labels.nodes.find((label: any) => label.isGroup && label.name === groupName);
+  const labelGroup = labels.nodes[0];
 
   return labelGroup
     ? {
@@ -76,29 +59,6 @@ export async function createLabelGroup(
 }
 
 /**
- * Create a new label for a team
- */
-export async function createLabel(
-  linearClient: LinearClient,
-  teamId: string,
-  labelName: string,
-  color: string = '#10b981',
-): Promise<IssueLabel> {
-  const response = await linearClient.createIssueLabel({
-    teamId,
-    name: labelName,
-    color,
-  });
-
-  const label = await response.issueLabel;
-  if (!label) {
-    throw new Error(`Failed to create label: ${labelName}`);
-  }
-
-  return label;
-}
-
-/**
  * Create a new label within a label group
  */
 export async function createLabelInGroup(
@@ -133,12 +93,10 @@ export async function findLabelInGroup(
   labelName: string,
 ): Promise<IssueLabel | null> {
   const labels = await linearClient.issueLabels({
-    filter: { team: { id: { eq: teamId } } },
+    filter: { team: { id: { eq: teamId } }, name: { eq: labelName }, parent: { id: { eq: parentId } } },
   });
 
-  const label = labels.nodes.find((label: any) => label.name === labelName && label.parent?.id === parentId);
-
-  return label || null;
+  return labels.nodes[0] ?? null;
 }
 
 /**
@@ -146,14 +104,14 @@ export async function findLabelInGroup(
  * This function ensures that:
  * 1. The "tag" label group exists
  * 2. The specific release tag label exists within the "tag" group
- * 3. Returns the label ID for assignment to issues
+ * 3. Returns the label ID for assignment to issues, and the ID of its group
  */
 export async function getOrCreateReleaseTagLabel(
   linearClient: LinearClient,
   teamId: string,
   releaseTag: string,
   releaseGroup: string,
-): Promise<string> {
+): Promise<{ id: string; groupId: string }> {
   // Step 1: Check if "releaseGroup" label group exists
   let tagGroup = await findLabelGroupByName(linearClient, teamId, releaseGroup);
 
@@ -178,5 +136,5 @@ export async function getOrCreateReleaseTagLabel(
     console.log(`✅ Found existing release tag label: ${releaseTag}`);
   }
 
-  return releaseTagLabel.id;
+  return { id: releaseTagLabel.id, groupId: tagGroup.id };
 }
