@@ -15,5 +15,5 @@
     "skipLibCheck": true,
     "newLine": "lf"
   },
-  "exclude": ["./dist", "./node_modules"]
+  "exclude": ["./test", "./dist", "./node_modules"]
 }

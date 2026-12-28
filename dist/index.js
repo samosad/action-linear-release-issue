@@ -154102,67 +154102,15 @@ const LinearWebhooks = (/* unused pure expression or super */ null && (LinearWeb
 
 //#endregion
 
-;// CONCATENATED MODULE: ./src/findIssueByIdentifier.ts
-async function findIssueByIdentifier(linearClient, issueIdentifier) {
-    const response = await linearClient.client.rawRequest(`
-          query($id: String!) {
-              issue(id: $id) {
-                  id
-              }
-          }
-      `, { id: issueIdentifier });
-    // @ts-ignore
-    return response.data.issue;
-}
-
-;// CONCATENATED MODULE: ./src/config.ts
-
-const { LINEAR_API_KEY = getInput('linear-api-key'), LINEAR_TEAM_ID = getInput('linear-team-id'), LINEAR_TEMPLATE_ID = getInput('linear-template-id'), LINEAR_ISSUE_TITLE = getInput('linear-issue-title'), LINEAR_ISSUE_BODY = getInput('linear-issue-body'), LINEAR_WORKSPACE = getInput('linear-workspace'), LINEAR_ATTACHMENT_URL = getInput('linear-attachment-url'), LINEAR_LABEL_RELEASE_GROUP = getInput('linear-label-release-group') || 'tag', LINEAR_LABEL_RELEASE_TAG = getInput('linear-label-release-tag'), } = process.env;
-const LINEAR_ISSUE_REGEX = /([A-Z]{2,10}-[0-9]{4,6})/g;
-
-
-;// CONCATENATED MODULE: ./src/linkIssues.ts
-
-
-
-async function linkIssues(linearClient, releaseIssue) {
-    for (const issueId of LINEAR_ISSUE_BODY.match(LINEAR_ISSUE_REGEX) ?? []) {
-        const issue = await findIssueByIdentifier(linearClient, issueId);
-        if (issue) {
-            await linearClient.createComment({
-                body: `[${LINEAR_ISSUE_TITLE}](https://linear.app/${LINEAR_WORKSPACE}/issue/${releaseIssue.identifier}/)`,
-                issueId: issue.id,
-            });
-            console.log('\n🚢 Added comment:', issueId);
-            await linearClient.createIssueRelation({
-                issueId: issue.id,
-                relatedIssueId: releaseIssue.id,
-                type: _generated_documents_exports.IssueRelationType.Related,
-            });
-            console.log('\n🚢 Added related issue:', issueId);
-        }
-    }
-}
-
 ;// CONCATENATED MODULE: ./src/labelManager.ts
-/**
- * Find a label by name for a specific team
- */
-async function findLabelByName(linearClient, teamId, labelName) {
-    const labels = await linearClient.issueLabels({
-        filter: { team: { id: { eq: teamId } } },
-    });
-    const label = labels.nodes.find((label) => label.name === labelName);
-    return label || null;
-}
 /**
  * Find a label group by name for a specific team
  */
 async function findLabelGroupByName(linearClient, teamId, groupName) {
     const labels = await linearClient.issueLabels({
-        filter: { team: { id: { eq: teamId } } },
+        filter: { team: { id: { eq: teamId } }, name: { eq: groupName }, isGroup: { eq: true } },
     });
-    const labelGroup = labels.nodes.find((label) => label.isGroup && label.name === groupName);
+    const labelGroup = labels.nodes[0];
     return labelGroup
         ? {
             id: labelGroup.id,
@@ -154193,21 +154141,6 @@ async function createLabelGroup(linearClient, teamId, groupName, color = '#8b5cf
     };
 }
 /**
- * Create a new label for a team
- */
-async function createLabel(linearClient, teamId, labelName, color = '#10b981') {
-    const response = await linearClient.createIssueLabel({
-        teamId,
-        name: labelName,
-        color,
-    });
-    const label = await response.issueLabel;
-    if (!label) {
-        throw new Error(`Failed to create label: ${labelName}`);
-    }
-    return label;
-}
-/**
  * Create a new label within a label group
  */
 async function createLabelInGroup(linearClient, teamId, parentId, labelName, color = '#10b981') {
@@ -154228,17 +154161,16 @@ async function createLabelInGroup(linearClient, teamId, parentId, labelName, col
  */
 async function findLabelInGroup(linearClient, teamId, parentId, labelName) {
     const labels = await linearClient.issueLabels({
-        filter: { team: { id: { eq: teamId } } },
+        filter: { team: { id: { eq: teamId } }, name: { eq: labelName }, parent: { id: { eq: parentId } } },
     });
-    const label = labels.nodes.find((label) => label.name === labelName && label.parent?.id === parentId);
-    return label || null;
+    return labels.nodes[0] ?? null;
 }
 /**
  * Get or create a release tag label within a "tag" label group
  * This function ensures that:
  * 1. The "tag" label group exists
  * 2. The specific release tag label exists within the "tag" group
- * 3. Returns the label ID for assignment to issues
+ * 3. Returns the label ID for assignment to issues, and the ID of its group
  */
 async function getOrCreateReleaseTagLabel(linearClient, teamId, releaseTag, releaseGroup) {
     // Step 1: Check if "releaseGroup" label group exists
@@ -154263,13 +154195,124 @@ async function getOrCreateReleaseTagLabel(linearClient, teamId, releaseTag, rele
     else {
         console.log(`✅ Found existing release tag label: ${releaseTag}`);
     }
-    return releaseTagLabel.id;
+    return { id: releaseTagLabel.id, groupId: tagGroup.id };
 }
 
-;// CONCATENATED MODULE: ./src/createReleaseIssue.ts
+;// CONCATENATED MODULE: ./src/config.ts
+
+const { LINEAR_API_KEY = getInput('linear-api-key'), LINEAR_TEAM_ID = getInput('linear-team-id'), LINEAR_TEMPLATE_ID = getInput('linear-template-id'), LINEAR_ISSUE_TITLE = getInput('linear-issue-title'), LINEAR_ISSUE_BODY = getInput('linear-issue-body'), LINEAR_WORKSPACE = getInput('linear-workspace'), LINEAR_ATTACHMENT_URL = getInput('linear-attachment-url'), LINEAR_PREVIOUS_ATTACHMENT_URL = getInput('linear-previous-attachment-url'), LINEAR_LABEL_RELEASE_GROUP = getInput('linear-label-release-group') || 'tag', LINEAR_LABEL_RELEASE_TAG = getInput('linear-label-release-tag'), } = process.env;
+const LINEAR_ISSUE_REGEX = /([A-Z]{2,10}-[0-9]{4,6})/g;
+
+
+;// CONCATENATED MODULE: ./src/applyReleaseLabel.ts
+
+
+/**
+ * Put the release tag label on the issue, replacing the label of an earlier tag from the same group.
+ * A failure is logged and does not fail the run.
+ */
+async function applyReleaseLabel(linearClient, releaseIssue) {
+    if (!LINEAR_LABEL_RELEASE_TAG) {
+        return;
+    }
+    try {
+        console.log(`🏷️  Processing release tag: ${LINEAR_LABEL_RELEASE_TAG}`);
+        const label = await getOrCreateReleaseTagLabel(linearClient, LINEAR_TEAM_ID, LINEAR_LABEL_RELEASE_TAG, LINEAR_LABEL_RELEASE_GROUP);
+        const currentLabels = (await releaseIssue.labels()).nodes;
+        await linearClient.updateIssue(releaseIssue.id, {
+            addedLabelIds: [label.id],
+            removedLabelIds: currentLabels
+                .filter((current) => current.parentId === label.groupId && current.id !== label.id)
+                .map((current) => current.id),
+        });
+        console.log(`✅ Added release tag label "${LINEAR_LABEL_RELEASE_TAG}" to issue ${releaseIssue.identifier}`);
+    }
+    catch (error) {
+        console.error(`❌ Failed to add release tag label: ${error}`);
+    }
+}
+
+;// CONCATENATED MODULE: ./src/hasNotes.ts
+/** Linear rewrites Markdown when it saves a description, so only the visible letters and digits are compared. */
+function toPlainText(markdown) {
+    return markdown.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[^\p{L}\p{N}]/gu, '');
+}
+function hasNotes(description, notes) {
+    return toPlainText(description).includes(toPlainText(notes));
+}
+
+;// CONCATENATED MODULE: ./src/findIssueByIdentifier.ts
+async function findIssueByIdentifier(linearClient, issueIdentifier) {
+    const response = await linearClient.client.rawRequest(`
+          query($id: String!) {
+              issue(id: $id) {
+                  id
+              }
+          }
+      `, { id: issueIdentifier });
+    // @ts-ignore
+    return response.data.issue;
+}
+
+;// CONCATENATED MODULE: ./src/linkIssues.ts
 
 
 
+async function linkIssues(linearClient, releaseIssue) {
+    for (const issueId of new Set(LINEAR_ISSUE_BODY.match(LINEAR_ISSUE_REGEX))) {
+        const issue = await findIssueByIdentifier(linearClient, issueId);
+        if (issue) {
+            await linearClient.createComment({
+                body: `[${LINEAR_ISSUE_TITLE}](https://linear.app/${LINEAR_WORKSPACE}/issue/${releaseIssue.identifier}/)`,
+                issueId: issue.id,
+            });
+            console.log('\n🚢 Added comment:', issueId);
+            await linearClient.createIssueRelation({
+                issueId: issue.id,
+                relatedIssueId: releaseIssue.id,
+                type: _generated_documents_exports.IssueRelationType.Related,
+            });
+            console.log('\n🚢 Added related issue:', issueId);
+        }
+    }
+}
+
+;// CONCATENATED MODULE: ./src/linkifyIssues.ts
+
+function linkifyIssues(text) {
+    return text.replace(LINEAR_ISSUE_REGEX, `[$1](https://linear.app/${LINEAR_WORKSPACE}/issue/$1/)`);
+}
+
+;// CONCATENATED MODULE: ./src/upsertReleaseIssue.ts
+
+
+
+
+
+/**
+ * Find the issue by the URL attached to it, because people rename release issues. The current URL
+ * counts together with the previous one: a re-run may find it already attached.
+ */
+async function findReleaseIssue(linearClient) {
+    const urls = [LINEAR_PREVIOUS_ATTACHMENT_URL, LINEAR_ATTACHMENT_URL].filter(Boolean);
+    if (!urls.length) {
+        return undefined;
+    }
+    const { nodes } = await linearClient.issues({
+        filter: {
+            team: { id: { eq: LINEAR_TEAM_ID } },
+            attachments: { some: { url: { in: urls } } },
+        },
+        first: 2,
+    });
+    if (nodes.length > 1) {
+        throw new Error(`Several issues have ${urls.join(' or ')} attached`);
+    }
+    if (!nodes.length && LINEAR_PREVIOUS_ATTACHMENT_URL) {
+        throw new Error(`No issue has ${urls.join(' or ')} attached`);
+    }
+    return nodes[0];
+}
 async function createReleaseIssue(linearClient) {
     const response = await linearClient.createIssue({
         teamId: LINEAR_TEAM_ID,
@@ -154280,44 +154323,36 @@ async function createReleaseIssue(linearClient) {
     if (!releaseIssue) {
         throw new Error('Issue not found');
     }
-    console.log('\n🚢 Created release issue:');
+    return releaseIssue;
+}
+async function upsertReleaseIssue(linearClient) {
+    const existingIssue = await findReleaseIssue(linearClient);
+    const releaseIssue = existingIssue ?? (await createReleaseIssue(linearClient));
+    console.log(`\n🚢 ${existingIssue ? 'Found' : 'Created'} release issue:`);
     console.log(releaseIssue.identifier);
     console.log(releaseIssue.title);
     console.log(releaseIssue.url);
-    if (LINEAR_ISSUE_BODY) {
-        await linearClient.updateIssue(releaseIssue.id, {
-            description: releaseIssue.description +
-                '\n\n' +
-                LINEAR_ISSUE_BODY.replace(LINEAR_ISSUE_REGEX, `[$1](https://linear.app/${LINEAR_WORKSPACE}/issue/$1/)`),
-        });
-    }
+    // The link goes first: a re-run after a partial failure finds the issue by it.
     if (LINEAR_ATTACHMENT_URL) {
         await linearClient.attachmentLinkURL(releaseIssue.id, LINEAR_ATTACHMENT_URL, {
             title: LINEAR_ISSUE_TITLE,
         });
     }
-    // Add release tag label if provided
-    if (LINEAR_LABEL_RELEASE_TAG) {
-        try {
-            console.log(`🏷️  Processing release tag: ${LINEAR_LABEL_RELEASE_TAG}`);
-            const labelId = await getOrCreateReleaseTagLabel(linearClient, LINEAR_TEAM_ID, LINEAR_LABEL_RELEASE_TAG, LINEAR_LABEL_RELEASE_GROUP);
-            // Refetch the issue to get current labels (in case template added some)
-            const refreshedIssue = await linearClient.issue(releaseIssue.id);
-            const labelConnection = await refreshedIssue?.labels();
-            const currentLabels = labelConnection?.nodes?.map((label) => label.id) || [];
-            // Update the issue with the release tag label (append to existing labels)
-            await linearClient.updateIssue(releaseIssue.id, {
-                labelIds: [...currentLabels, labelId],
-            });
-            console.log(`✅ Added release tag label "${LINEAR_LABEL_RELEASE_TAG}" to issue ${releaseIssue.identifier}`);
-        }
-        catch (error) {
-            console.error(`❌ Failed to add release tag label: ${error}`);
-            // Don't throw the error to avoid breaking the main flow
-        }
+    if (existingIssue) {
+        await linearClient.updateIssue(releaseIssue.id, { title: LINEAR_ISSUE_TITLE });
     }
-    await linkIssues(linearClient, releaseIssue);
-    return releaseIssue;
+    await applyReleaseLabel(linearClient, releaseIssue);
+    const description = releaseIssue.description ?? '';
+    if (hasNotes(description, LINEAR_ISSUE_BODY)) {
+        console.log('\n🚢 The issue already has these notes');
+    }
+    else {
+        await linearClient.updateIssue(releaseIssue.id, {
+            description: `${description.trimEnd()}\n\n${linkifyIssues(LINEAR_ISSUE_BODY)}`,
+        });
+        await linkIssues(linearClient, releaseIssue);
+    }
+    return { url: releaseIssue.url, identifier: releaseIssue.identifier, title: LINEAR_ISSUE_TITLE };
 }
 
 ;// CONCATENATED MODULE: ./src/index.ts
@@ -154330,12 +154365,10 @@ async function createReleaseIssue(linearClient) {
         const linearClient = new LinearClient({
             apiKey: LINEAR_API_KEY,
         });
-        const releaseIssue = await createReleaseIssue(linearClient);
-        if (releaseIssue) {
-            setOutput('linear-release-issue-url', releaseIssue.url);
-            setOutput('linear-release-issue-identifier', releaseIssue.identifier);
-            setOutput('linear-release-issue-title', releaseIssue.title);
-        }
+        const releaseIssue = await upsertReleaseIssue(linearClient);
+        setOutput('linear-release-issue-url', releaseIssue.url);
+        setOutput('linear-release-issue-identifier', releaseIssue.identifier);
+        setOutput('linear-release-issue-title', releaseIssue.title);
     }
     catch (error) {
         console.error('\n🚢 Unable to create linear client', error);

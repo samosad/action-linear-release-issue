@@ -1,7 +1,7 @@
 import { setFailed, setOutput } from '@actions/core';
 
 import { LinearClient } from '@linear/sdk';
-import { createReleaseIssue } from './createReleaseIssue';
+import { upsertReleaseIssue } from './upsertReleaseIssue';
 import { LINEAR_API_KEY } from './config';
 
 (async () => {
@@ -10,13 +10,11 @@ import { LINEAR_API_KEY } from './config';
       apiKey: LINEAR_API_KEY,
     });
 
-    const releaseIssue = await createReleaseIssue(linearClient);
+    const releaseIssue = await upsertReleaseIssue(linearClient);
 
-    if (releaseIssue) {
-      setOutput('linear-release-issue-url', releaseIssue.url);
-      setOutput('linear-release-issue-identifier', releaseIssue.identifier);
-      setOutput('linear-release-issue-title', releaseIssue.title);
-    }
+    setOutput('linear-release-issue-url', releaseIssue.url);
+    setOutput('linear-release-issue-identifier', releaseIssue.identifier);
+    setOutput('linear-release-issue-title', releaseIssue.title);
   } catch (error) {
     console.error('\n🚢 Unable to create linear client', error);
     setFailed(error instanceof Error ? error : 'Unable to create linear client');

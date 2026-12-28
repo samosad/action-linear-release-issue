@@ -24,13 +24,15 @@ inputs:
     description: 'Release tag'
   linear-attachment-url:
     description: 'Linear attachment URL'
+  linear-previous-attachment-url:
+    description: 'URL attached to an existing issue. When set, that issue is updated instead of creating a new one'
 outputs:
   linear-release-issue-url:
-    description: 'The URL of created Linear issue'
+    description: 'The URL of the created or updated Linear issue'
   linear-release-issue-identifier:
-    description: 'The identifier of created Linear issue'
+    description: 'The identifier of the created or updated Linear issue'
   linear-release-issue-title:
-    description: 'The title of created Linear issue'
+    description: 'The title of the created or updated Linear issue'
 runs:
   using: 'node24'
   main: 'dist/index.js'
