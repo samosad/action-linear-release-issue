@@ -13,9 +13,9 @@ Object.assign(process.env, {
 
 const { upsertReleaseIssue } = await import('../src/upsertReleaseIssue');
 
-function fakeClient(existing: any[]) {
+function fakeClient(existing: any[], template = '- [ ] QA') {
   const calls: string[] = [];
-  const created = { id: 'created', identifier: 'ABC-10', description: '- [ ] QA' };
+  const created = { id: 'created', identifier: 'ABC-10', description: template };
   const client: any = {
     issues: async () => ({ nodes: existing }),
     createIssue: async () => (calls.push('create'), { issue: Promise.resolve(created) }),
@@ -42,4 +42,11 @@ test('does not create a second issue for the same link', async () => {
 
   assert.equal(identifier, 'ABC-9');
   assert.deepEqual(calls, [`attach old ${URL}`, 'update old {"title":"Release v1.2.0"}']);
+});
+
+test('adds the notes to a new issue even when its template has the same text', async () => {
+  const { client, calls } = fakeClient([], '* fix: one');
+  await upsertReleaseIssue(client);
+
+  assert.equal(calls.at(-1), 'update created {"description":"* fix: one\\n\\n* fix: one"}');
 });

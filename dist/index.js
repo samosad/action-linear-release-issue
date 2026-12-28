@@ -154233,12 +154233,15 @@ async function applyReleaseLabel(linearClient, releaseIssue) {
 }
 
 ;// CONCATENATED MODULE: ./src/hasNotes.ts
-/** Linear rewrites Markdown when it saves a description, so only the visible letters and digits are compared. */
-function toPlainText(markdown) {
-    return markdown.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[^\p{L}\p{N}]/gu, '');
+/** Linear rewrites Markdown when it saves a description, so only the visible words are compared. */
+function toWords(markdown) {
+    return ` ${markdown
+        .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+        .replace(/[^\p{L}\p{N}]+/gu, ' ')
+        .trim()} `;
 }
 function hasNotes(description, notes) {
-    return toPlainText(description).includes(toPlainText(notes));
+    return toWords(description).includes(toWords(notes));
 }
 
 ;// CONCATENATED MODULE: ./src/findIssueByIdentifier.ts
@@ -154343,10 +154346,10 @@ async function upsertReleaseIssue(linearClient) {
     }
     await applyReleaseLabel(linearClient, releaseIssue);
     const description = releaseIssue.description ?? '';
-    if (hasNotes(description, LINEAR_ISSUE_BODY)) {
+    if (existingIssue && hasNotes(description, LINEAR_ISSUE_BODY)) {
         console.log('\n🚢 The issue already has these notes');
     }
-    else {
+    else if (LINEAR_ISSUE_BODY) {
         await linearClient.updateIssue(releaseIssue.id, {
             description: `${description.trimEnd()}\n\n${linkifyIssues(LINEAR_ISSUE_BODY)}`,
         });

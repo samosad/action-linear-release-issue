@@ -82,9 +82,9 @@ export async function upsertReleaseIssue(linearClient: LinearClient) {
 
   const description = releaseIssue.description ?? '';
 
-  if (hasNotes(description, LINEAR_ISSUE_BODY)) {
+  if (existingIssue && hasNotes(description, LINEAR_ISSUE_BODY)) {
     console.log('\n🚢 The issue already has these notes');
-  } else {
+  } else if (LINEAR_ISSUE_BODY) {
     await linearClient.updateIssue(releaseIssue.id, {
       description: `${description.trimEnd()}\n\n${linkifyIssues(LINEAR_ISSUE_BODY)}`,
     });

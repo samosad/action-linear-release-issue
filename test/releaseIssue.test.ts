@@ -112,3 +112,7 @@ test('recognizes notes after Linear has rewritten their Markdown', () => {
   assert.ok(hasNotes(saved, notes));
   assert.ok(!hasNotes(saved, notes.replace('pull/1', 'pull/2')));
 });
+
+test('does not take a longer issue identifier for a shorter one', () => {
+  assert.ok(!hasNotes('* fix ABC-12345', '* fix ABC-1234'));
+});

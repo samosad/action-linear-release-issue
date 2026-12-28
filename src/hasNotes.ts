@@ -1,8 +1,11 @@
-/** Linear rewrites Markdown when it saves a description, so only the visible letters and digits are compared. */
-function toPlainText(markdown: string) {
-  return markdown.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[^\p{L}\p{N}]/gu, '');
+/** Linear rewrites Markdown when it saves a description, so only the visible words are compared. */
+function toWords(markdown: string) {
+  return ` ${markdown
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()} `;
 }
 
 export function hasNotes(description: string, notes: string) {
-  return toPlainText(description).includes(toPlainText(notes));
+  return toWords(description).includes(toWords(notes));
 }
